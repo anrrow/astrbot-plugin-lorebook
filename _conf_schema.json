@@ -1,0 +1,266 @@
+{
+  "enabled": {
+    "description": "全局开关",
+    "hint": "关闭后不再注入任何条目",
+    "type": "bool",
+    "default": true
+  },
+  "scan_depth": {
+    "description": "扫描历史深度",
+    "hint": "扫描最近 N 条 user/assistant 消息(0=只扫当前消息)。酒馆默认 4",
+    "type": "int",
+    "default": 4
+  },
+  "max_recursion_depth": {
+    "description": "最大递归深度",
+    "hint": "命中条目的内容继续触发其它条目的最大层数",
+    "type": "int",
+    "default": 3
+  },
+  "token_budget": {
+    "description": "Token 预算",
+    "hint": "单次注入的 token 总预算,超出按 priority 降序丢弃",
+    "type": "int",
+    "default": 1500
+  },
+  "min_activations": {
+    "description": "最少强制激活条数",
+    "hint": "即使超预算也保留的高优先级条目数",
+    "type": "int",
+    "default": 0
+  },
+  "case_sensitive": {
+    "description": "关键词大小写敏感",
+    "hint": "对中文无影响",
+    "type": "bool",
+    "default": false
+  },
+  "match_whole_words": {
+    "description": "英文整词匹配",
+    "hint": "对中文无影响",
+    "type": "bool",
+    "default": false
+  },
+  "default_position": {
+    "description": "默认插入位置",
+    "type": "string",
+    "default": "after_main",
+    "options": ["before_main", "after_main", "at_depth"]
+  },
+  "default_depth": {
+    "description": "默认深度",
+    "hint": "position=at_depth 时,从最后一条消息向前数第几条插入(0=末尾)",
+    "type": "int",
+    "default": 0
+  },
+  "wrap_template": {
+    "description": "整体包裹模板",
+    "hint": "{content} 为占位符",
+    "type": "text",
+    "default": "[Lorebook]\n{content}\n[/Lorebook]"
+  },
+  "entry_template": {
+    "description": "单条目展示模板",
+    "hint": "{title} {content} 为占位符",
+    "type": "text",
+    "default": "## {title}\n{content}"
+  },
+  "vector": {
+    "description": "向量语义检索",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用向量检索",
+        "hint": "默认使用硅基流动免费 embedding,无需本地模型",
+        "type": "bool",
+        "default": false
+      },
+      "api_base": {
+        "description": "Embedding API 地址",
+        "hint": "OpenAI 兼容,默认硅基流动。也可以填 OpenAI/Ollama 等任意兼容服务",
+        "type": "string",
+        "default": "https://api.siliconflow.cn/v1"
+      },
+      "api_key": {
+        "description": "API Key",
+        "hint": "硅基流动注册即送免费额度: https://cloud.siliconflow.cn",
+        "type": "string",
+        "default": ""
+      },
+      "model": {
+        "description": "Embedding 模型",
+        "hint": "硅基流动推荐 BAAI/bge-m3(免费且支持中文)。OpenAI 可填 text-embedding-3-small",
+        "type": "string",
+        "default": "BAAI/bge-m3"
+      },
+      "threshold": {
+        "description": "相似度阈值",
+        "hint": "余弦相似度低于此值不触发,推荐 0.55-0.75",
+        "type": "float",
+        "default": 0.65
+      },
+      "top_k": {
+        "description": "最多命中条数",
+        "type": "int",
+        "default": 5
+      }
+    }
+  },
+  "session_isolation": {
+    "description": "按会话隔离 sticky/cooldown",
+    "type": "bool",
+    "default": true
+  },
+  "debug_log": {
+    "description": "打印调试日志",
+    "hint": "日志中显示每次注入命中的条目标题",
+    "type": "bool",
+    "default": false
+  },
+
+  "entries": {
+    "type": "template_list",
+    "description": "世界书条目",
+    "hint": "添加要注入的条目。也可以用 /lore_import 命令导入酒馆 JSON",
+    "templates": {
+      "entry": {
+        "name": "世界书条目",
+        "hint": "一条世界书条目",
+        "items": {
+          "title": {
+            "description": "标题",
+            "hint": "给自己看的名字,如「白璃」「灵剑宗设定」",
+            "type": "string",
+            "default": ""
+          },
+          "content": {
+            "description": "内容",
+            "hint": "将注入到 LLM 提示词的实际文本",
+            "type": "text",
+            "default": ""
+          },
+          "enabled": {
+            "description": "启用",
+            "type": "bool",
+            "default": true
+          },
+          "trigger_mode": {
+            "description": "触发模式",
+            "hint": "constant=常驻 / keyword=关键词 / vector=向量语义",
+            "type": "string",
+            "default": "keyword",
+            "options": ["constant", "keyword", "vector"]
+          },
+          "keywords": {
+            "description": "关键词",
+            "hint": "逗号或换行分隔。/.../ 视为正则,如 /灵剑.{0,3}宗/",
+            "type": "text",
+            "default": ""
+          },
+          "secondary_keywords": {
+            "description": "次关键词(可选)",
+            "hint": "配合下方逻辑做 AND/NOT 过滤",
+            "type": "text",
+            "default": ""
+          },
+          "keyword_logic": {
+            "description": "关键词逻辑",
+            "hint": "or=主关键词任一命中 / and=主任一+次全部 / not_all=次不能全部出现 / not_any=次任一都不能出现",
+            "type": "string",
+            "default": "or",
+            "options": ["or", "and", "not_all", "not_any"]
+          },
+          "use_regex": {
+            "description": "全部按正则",
+            "hint": "默认是普通子串,开启后所有关键词按正则解析",
+            "type": "bool",
+            "default": false
+          },
+          "priority": {
+            "description": "优先级",
+            "hint": "越大越优先,token 不够时低优先丢弃",
+            "type": "int",
+            "default": 100
+          },
+          "probability": {
+            "description": "触发概率 %",
+            "hint": "0-100,常驻条目无视此项",
+            "type": "int",
+            "default": 100
+          },
+          "position": {
+            "description": "插入位置",
+            "type": "string",
+            "default": "after_main",
+            "options": ["before_main", "after_main", "at_depth"]
+          },
+          "depth": {
+            "description": "深度(at_depth 时)",
+            "hint": "从最后一条消息向前数第几条插入(0=末尾)",
+            "type": "int",
+            "default": 0
+          },
+          "recursion_enabled": {
+            "description": "启用递归扫描",
+            "hint": "命中后,本条 content 是否参与下一轮扫描以触发其它条目",
+            "type": "bool",
+            "default": true
+          },
+          "prevent_recursion": {
+            "description": "防被递归触发",
+            "hint": "开启后,本条不会被其它条目的内容递归触发(只能被用户消息直接触发)",
+            "type": "bool",
+            "default": false
+          },
+          "group": {
+            "description": "分组",
+            "hint": "同组条目互斥,只触发权重最高的一条",
+            "type": "string",
+            "default": ""
+          },
+          "group_weight": {
+            "description": "组内权重",
+            "type": "int",
+            "default": 100
+          },
+          "sticky": {
+            "description": "粘性轮次",
+            "hint": "触发后强制保留 N 轮(0=不粘)",
+            "type": "int",
+            "default": 0
+          },
+          "cooldown": {
+            "description": "冷却轮次",
+            "hint": "触发后 N 轮内不再被触发(0=无冷却)",
+            "type": "int",
+            "default": 0
+          },
+          "scan_depth": {
+            "description": "覆盖扫描深度",
+            "hint": "-1=用全局,否则单独覆盖",
+            "type": "int",
+            "default": -1
+          },
+          "vector_threshold": {
+            "description": "覆盖向量阈值",
+            "hint": "-1=用全局阈值。trigger_mode=vector 时生效",
+            "type": "float",
+            "default": -1
+          },
+          "comment": {
+            "description": "备注",
+            "hint": "只给自己看,不参与注入",
+            "type": "string",
+            "default": ""
+          },
+          "personas": {
+            "description": "绑定人格(留空=全局)",
+            "hint": "只在当前对话的人格 ID 出现在此列表时才触发。多个用逗号分隔。用 /lore_status 命令可查看当前对话的 persona_id",
+            "type": "text",
+            "default": ""
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,2 @@
+# 本插件零额外依赖,所有功能基于 Python 标准库 + AstrBot Core 实现。
+# 向量检索通过 OpenAI 兼容的 /v1/embeddings 接口(默认硅基流动免费 BAAI/bge-m3)。
