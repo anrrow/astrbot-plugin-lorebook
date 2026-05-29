@@ -118,6 +118,13 @@
     "default": false
   },
 
+  "persona_route": {
+    "description": "会话兜底人格映射",
+    "hint": "取不到 persona_id 时按机器人标识兜底。每行一条: 标识=人格名。标识取 unified_msg_origin 冒号前第一段",
+    "type": "text",
+    "default": ""
+  },
+
   "entries": {
     "type": "template_list",
     "description": "世界书条目",

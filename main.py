@@ -75,7 +75,6 @@ class LorebookPlugin(Star):
         try:
             conv_mgr = self.context.conversation_manager
             uid = event.unified_msg_origin
-            logger.info(f"[lorebook-uid] {event.unified_msg_origin}")
             curr_cid = await conv_mgr.get_curr_conversation_id(uid)
             if curr_cid:
                 conversation = await conv_mgr.get_conversation(uid, curr_cid)
@@ -85,6 +84,20 @@ class LorebookPlugin(Star):
         except Exception as ex:
             if self.config and self.config.get("debug_log"):
                 logger.warning(f"[{PLUGIN_NAME}] 取 persona_id 失败: {ex}")
+
+        # 兜底:对话取不到 persona_id 时,按机器人标识映射
+        try:
+            route = (self.config or {}).get("persona_route", "") or ""
+            uid = event.unified_msg_origin or ""
+            bot_tag = uid.split(":", 1)[0]  # "方亦楷" 或 "default"
+            for line in route.splitlines():
+                if "=" not in line:
+                    continue
+                tag, name = line.split("=", 1)
+                if tag.strip() and tag.strip() == bot_tag:
+                    return name.strip()
+        except Exception:
+            pass
 
         return ""
 
