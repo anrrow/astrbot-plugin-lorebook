@@ -75,7 +75,7 @@ class LorebookPlugin(Star):
         try:
             conv_mgr = self.context.conversation_manager
             uid = event.unified_msg_origin
-                logger.info(f"[lorebook-uid] {event.unified_msg_origin}")
+            logger.info(f"[lorebook-uid] {event.unified_msg_origin}")
             curr_cid = await conv_mgr.get_curr_conversation_id(uid)
             if curr_cid:
                 conversation = await conv_mgr.get_conversation(uid, curr_cid)
