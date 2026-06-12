@@ -111,6 +111,34 @@ class LorebookManager:
             return "、".join(x.strip() for x in value.replace("，", ",").replace("、", ",").split(",") if x.strip())
         return ""
 
+    @staticmethod
+    def _split_label_parts(value: str) -> list[str]:
+        """拆分人工/旧版生成的展示名，避免 world_name 里混进整段标签后越叠越长。"""
+        text = str(value or "").strip()
+        if not text:
+            return []
+        normalized = text.replace("|", "｜")
+        return [x.strip() for x in normalized.split("｜") if x.strip()]
+
+    @classmethod
+    def _clean_world_name(cls, value: Any) -> str:
+        """world_name 只保留世界书/角色名本身。
+
+        有些旧配置会把自动展示名误写进 world_name，形成
+        “谢赢｜过去｜关键词”这种复合值，下一次自动生成就会变成
+        “谢赢｜谢赢｜过去｜关键词｜过去｜关键词”。这里做一次兜底清理。
+        """
+        raw = str(value or "").strip()
+        parts = cls._split_label_parts(raw)
+        trigger_words = {"关键词", "常驻", "向量", "keyword", "constant", "vector"}
+        if len(parts) >= 2 and any(p in trigger_words for p in parts):
+            return parts[0]
+        return raw
+
+    @staticmethod
+    def _same_label_text(a: str, b: str) -> bool:
+        return str(a or "").strip().lower() == str(b or "").strip().lower()
+
     def _build_display_label(self, raw: dict[str, Any]) -> str:
         """生成 WebUI 折叠列表显示名。"""
         enabled = bool(raw.get("enabled", True))
@@ -119,9 +147,8 @@ class LorebookManager:
             owner = self._stringify_list_value(raw.get("personas", ""))
         owner = owner or "全局"
 
-        world = str(raw.get("world_name", "") or "").strip()
+        world = self._clean_world_name(raw.get("world_name", ""))
         title = str(raw.get("title", "") or "").strip()
-        name = world or title or "未命名条目"
 
         trigger = str(raw.get("trigger_mode", "keyword") or "keyword").strip()
         trigger_label = {
@@ -130,10 +157,36 @@ class LorebookManager:
             "vector": "向量",
         }.get(trigger, trigger)
 
+        parts: list[str] = []
+        if owner:
+            parts.append(owner)
+        if world and not self._same_label_text(world, owner):
+            parts.append(world)
+        if title and not self._same_label_text(title, world):
+            parts.append(title)
+        if len(parts) <= 1 and not title and not world:
+            parts.append("未命名条目")
+        parts.append(trigger_label)
+
         prefix = "停用｜" if not enabled else ""
-        if title and world and title != world:
-            return f"{prefix}{owner}｜{world}｜{title}｜{trigger_label}"
-        return f"{prefix}{owner}｜{name}｜{trigger_label}"
+        return prefix + "｜".join(parts)
+
+    def _normalize_template_key(self, raw: dict[str, Any]) -> bool:
+        """把旧版通用模板尽量迁移到更具体的模板。
+
+        如果当前 WebUI 暂时不支持 display_item，折叠状态至少不会全都显示
+        “通用世界书条目”，而会显示“角色/机器人条目、全局世界观条目、常驻规则条目”。
+        """
+        trigger = str(raw.get("trigger_mode", "keyword") or "keyword").strip()
+        has_owner = bool(str(raw.get("owner_persona", "") or "").strip()) or bool(
+            self._stringify_list_value(raw.get("personas", ""))
+        )
+        wanted = "constant_entry" if trigger == TRIGGER_CONSTANT else ("role_entry" if has_owner else "global_entry")
+        current = str(raw.get("__template_key", "") or "").strip()
+        if current in ("", "entry"):
+            raw["__template_key"] = wanted
+            return True
+        return False
 
     def _normalize_raw_entry(self, raw: dict[str, Any]) -> bool:
         """补齐/刷新 UI 展示字段。返回是否修改了 raw。"""
@@ -148,6 +201,14 @@ class LorebookManager:
             if key not in raw:
                 raw[key] = default
                 changed = True
+
+        cleaned_world = self._clean_world_name(raw.get("world_name", ""))
+        if cleaned_world != str(raw.get("world_name", "") or "").strip():
+            raw["world_name"] = cleaned_world
+            changed = True
+
+        if self._normalize_template_key(raw):
+            changed = True
 
         auto_display = True
         if self.config is not None:
