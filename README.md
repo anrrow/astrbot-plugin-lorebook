@@ -12,9 +12,12 @@ LLM 对话时根据当前消息和历史上下文,动态注入相关的背景知
 - **插入位置**:主提示词前 / 主提示词后 / 对话历史指定深度
 - **优先级 + Token 预算**:命中过多时自动按 priority 降序丢弃,留出预算
 - **分组互斥**:同 group 内只触发权重最高的一条
+- **当前轮触发控制**:默认只按当前用户消息触发,避免 QQ 历史上下文里旧人名导致条目反复注入
+- **余温保留 + 粘性修正**:命中后可额外保留 N 轮; sticky/cooldown 只由本轮新触发刷新,不会残留自续命
 - **粘性 + 冷却**:sticky 触发后保留 N 轮,cooldown 触发后 N 轮内不再触发
 - **会话隔离**:不同会话(session_id)各自独立维护 sticky/cooldown 状态
 - **酒馆 JSON 兼容**:`/lore_import` 直接导入 SillyTavern Lorebook v2 JSON
+- **折叠列表可读**:WebUI 折叠条目显示「归属人格｜世界书名｜条目标题｜触发模式」
 - **向量检索**:OpenAI 兼容接口,默认硅基流动免费 `BAAI/bge-m3`,无本地模型依赖
 - **零额外 Python 依赖**:纯标准库实现
 
@@ -24,7 +27,7 @@ LLM 对话时根据当前消息和历史上下文,动态注入相关的背景知
 
 ```bash
 cd AstrBot/data/plugins
-git clone https://github.com/Anrrow/astrbot_plugin_lorebook
+git clone https://github.com/anrrow/astrbot_plugin_lorebook
 ```
 
 重启 AstrBot 即可。
@@ -33,13 +36,16 @@ git clone https://github.com/Anrrow/astrbot_plugin_lorebook
 
 ### 在管理面板配置
 
-进入 AstrBot WebUI → 插件 → `astrbot_plugin_lorebook` → 设置,直接添加世界书条目。
+进入 AstrBot WebUI → 插件 → `astrbot_plugin_lorebook` → 设置,直接添加世界书条目。新增条目时可选择「角色/机器人条目」「全局世界观条目」「常驻规则条目」或旧版通用条目。
 
 每条目的关键字段:
 
 | 字段 | 说明 |
 |---|---|
-| `title` | 标题(给自己看的) |
+| `display_label` | 折叠列表显示名,默认自动生成 |
+| `world_name` | 世界书名/角色名,如「季野」「谢莹」 |
+| `owner_persona` | 归属机器人/人格,也参与人格过滤；留空=全局 |
+| `title` | 条目标题(给自己看的) |
 | `content` | 将被注入到 LLM 提示词的实际内容 |
 | `trigger_mode` | `constant`(常驻) / `keyword`(关键词) / `vector`(语义) |
 | `keywords` | 关键词,逗号或换行分隔。`/.../` 视为正则 |
@@ -51,6 +57,8 @@ git clone https://github.com/Anrrow/astrbot_plugin_lorebook
 - `/lore_status` — 查看当前状态
 - `/lore_test <文本>` — 测试某段文本会命中哪些条目
 - `/lore_reload` — 在配置面板改完后重载条目
+- `/lore_list` — 列出条目的显示名、归属、触发模式和关键词
+- `/lore_reset` — 清空当前会话的世界书触发残留
 - `/lore_export` — 导出全部条目为 JSON
 - `/lore_import <JSON>` — 追加导入(兼容 SillyTavern Lorebook JSON)
 - `/lore_import replace <JSON>` — 替换全部
@@ -67,7 +75,7 @@ git clone https://github.com/Anrrow/astrbot_plugin_lorebook
 ## 工作原理
 
 ```
-用户消息 + 历史上下文(scan_depth)
+当前用户消息(默认) / 用户消息 + 历史上下文(关闭 trigger_current_only 后)
        ↓
     扫描文本
        ↓
@@ -80,7 +88,8 @@ git clone https://github.com/Anrrow/astrbot_plugin_lorebook
                ↓
    应用 cooldown + probability
                ↓
-       合并 sticky 残留
+       合并 activation/sticky 残留
+       (残留不会给自己续命)
                ↓
        递归扫描扩展
        (深度 ≤ max_recursion_depth)

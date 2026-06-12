@@ -23,7 +23,7 @@ LOGIC_NOT_ANY = "not_any"
 
 # 插入位置
 POS_BEFORE_MAIN = "before_main"  # 主提示词前
-POS_AFTER_MAIN = "after_main"    # 主提示词后
+POS_AFTER_MAIN = "after_main"    # 主提示词
 POS_AT_DEPTH = "at_depth"        # 插入到 messages 中指定深度位置
 
 
@@ -79,6 +79,11 @@ class Entry:
     content: str = ""          # 注入到 prompt 的实际内容
     comment: str = ""          # 备注,不参与注入
     enabled: bool = True
+
+    # 展示 / 归属
+    display_label: str = ""    # WebUI 折叠列表显示名(自动生成/可手填)
+    world_name: str = ""       # 世界书名/角色名,用于自动生成 display_label
+    owner_persona: str = ""    # 归属机器人/人格 ID,也参与人格过滤
 
     # 触发
     trigger_mode: str = TRIGGER_KEYWORD                  # constant / keyword / vector
@@ -145,10 +150,11 @@ class Entry:
 
 @dataclass
 class TriggerState:
-    """sticky / cooldown 的运行时状态,按 session_id 隔离。"""
+    """sticky / cooldown / 当前轮激活记忆的运行时状态,按 session_id 隔离。"""
 
     sticky_remaining: dict[str, int] = field(default_factory=dict)   # entry_id -> 剩余轮次
     cooldown_remaining: dict[str, int] = field(default_factory=dict)
+    activation_remaining: dict[str, int] = field(default_factory=dict)  # 直接命中后额外保留 N 轮
 
 
 @dataclass

@@ -31,7 +31,7 @@ class _DummyReq:
     PLUGIN_NAME,
     "Anrrow",
     "SillyTavern 风格世界书,LLM 对话时按关键词/语义动态注入背景知识",
-    "0.1.0",
+    "0.2.0",
     "https://github.com/Anrrow/astrbot_plugin_lorebook",
 )
 class LorebookPlugin(Star):
@@ -156,7 +156,7 @@ class LorebookPlugin(Star):
             if self.config.get("debug_log"):
                 # 详细 debug 日志: 命中列表 + system_prompt 预览 + at_depth 信息
                 hits_info = ", ".join(
-                    f"{e.title}[{e.trigger_mode}/{e.position}]"
+                    f"{(e.display_label or e.title)}[{e.trigger_mode}/{e.position}]"
                     for e in result.matched_entries
                 )
                 sys_len = len(req.system_prompt or "")
@@ -197,7 +197,10 @@ class LorebookPlugin(Star):
             1 for e in self.manager.entries
             if e.enabled and e.trigger_mode == TRIGGER_VECTOR
         )
-        bound = sum(1 for e in self.manager.entries if e.personas)
+        bound = sum(
+            1 for e in self.manager.entries
+            if e.owner_persona or e.personas
+        )
         vcfg = (self.config or {}).get("vector") or {}
 
         # 当前对话人格
@@ -213,7 +216,10 @@ class LorebookPlugin(Star):
             f"全局开关: {'on' if (self.config or {}).get('enabled', True) else 'off'}\n"
             f"扫描深度: {(self.config or {}).get('scan_depth', 4)} | "
             f"递归: {(self.config or {}).get('max_recursion_depth', 3)} | "
-            f"预算: {(self.config or {}).get('token_budget', 1500)}"
+            f"预算: {(self.config or {}).get('token_budget', 1500)}\n"
+            f"当前轮触发: {'on' if (self.config or {}).get('trigger_current_only', True) else 'off'} | "
+            f"额外保留: {(self.config or {}).get('activation_keep_rounds', 0)}轮 | "
+            f"未提及保护: {(self.config or {}).get('activation_max_silent_rounds', 5)}轮"
         )
 
     @filter.command("lore_reload")
@@ -223,6 +229,35 @@ class LorebookPlugin(Star):
         yield event.plain_result(
             f"[Lorebook] 已重载, 当前 {len(self.manager.entries)} 条条目"
         )
+
+    @filter.command("lore_list")
+    async def cmd_list(self, event: AstrMessageEvent):
+        """列出当前配置中的世界书条目,方便在 QQ 里快速检查归属/标题。"""
+        if not self.manager.entries:
+            yield event.plain_result("[Lorebook] 当前没有世界书条目")
+            return
+
+        lines = [f"[Lorebook] 当前 {len(self.manager.entries)} 条世界书条目:"]
+        for idx, e in enumerate(self.manager.entries, 1):
+            owner = e.owner_persona or ("、".join(e.personas) if e.personas else "全局")
+            name = e.display_label or e.title or e.id
+            state = "on" if e.enabled else "off"
+            kws = "、".join(e.keywords[:4]) if e.keywords else "-"
+            lines.append(
+                f"{idx}. {name}\n"
+                f"   状态:{state}｜归属:{owner}｜触发:{e.trigger_mode}｜关键词:{kws}"
+            )
+        yield event.plain_result("\n".join(lines))
+
+    @filter.command("lore_reset")
+    async def cmd_reset(self, event: AstrMessageEvent):
+        """清空当前会话的 activation/sticky/cooldown 状态。"""
+        session_id = getattr(event, "unified_msg_origin", None) or "__default__"
+        state = self.manager._state_for(str(session_id))
+        state.activation_remaining.clear()
+        state.sticky_remaining.clear()
+        state.cooldown_remaining.clear()
+        yield event.plain_result("[Lorebook] 已清空当前会话的世界书触发残留")
 
     @filter.command("lore_test")
     async def cmd_test(self, event: AstrMessageEvent):
@@ -270,7 +305,7 @@ class LorebookPlugin(Star):
         persona_blocked = []
         if not ignore_persona:
             for e in self.manager.entries:
-                if e.personas and persona_id not in e.personas:
+                if not self.manager._entry_visible_for_persona(e, persona_id):
                     persona_blocked.append(e)
 
         header = (
@@ -281,11 +316,11 @@ class LorebookPlugin(Star):
         if not result.matched_entries:
             msg = [header, "", "没有命中任何条目"]
             if persona_blocked and not ignore_persona:
-                names = ", ".join(e.title for e in persona_blocked)
+                names = ", ".join((e.display_label or e.title or e.id) for e in persona_blocked)
                 msg.append(
                     f"\n⚠ 有 {len(persona_blocked)} 条因人格不匹配被挡: {names}"
                 )
-                msg.append("  → 这些条目的 personas 没包含当前人格 ID")
+                msg.append("  → 这些条目的 owner_persona/personas 没包含当前人格 ID")
                 msg.append("  → 想测它们用: /lore_test all " + text)
             else:
                 msg.append("提示: 检查关键词是否在文本中, 或条目 enabled=true")
@@ -295,12 +330,12 @@ class LorebookPlugin(Star):
         lines = [header, "", f"命中 {len(result.matched_entries)} 条:"]
         for e in result.matched_entries:
             lines.append(
-                f"  · {e.title}  [{e.trigger_mode}] "
+                f"  · {(e.display_label or e.title or e.id)}  [{e.trigger_mode}] "
                 f"priority={e.priority}  position={e.position}"
             )
 
         if persona_blocked and not ignore_persona:
-            names = ", ".join(e.title for e in persona_blocked)
+            names = ", ".join((e.display_label or e.title or e.id) for e in persona_blocked)
             lines.append(
                 f"\n(另有 {len(persona_blocked)} 条因人格不匹配未参与: {names})"
             )
@@ -308,7 +343,7 @@ class LorebookPlugin(Star):
         if result.dropped_by_budget:
             lines.append(
                 f"\n⚠ 被 token 预算丢弃: {len(result.dropped_by_budget)} 条 "
-                f"({', '.join(e.title for e in result.dropped_by_budget)})"
+                f"({', '.join((e.display_label or e.title or e.id) for e in result.dropped_by_budget)})"
             )
 
         if result.before_main:

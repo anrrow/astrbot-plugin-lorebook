@@ -5,7 +5,7 @@ desc: |
   SillyTavern-style lorebook for AstrBot.
   支持常驻条目、关键词触发(正则/and/or)、向量语义触发、递归扫描、
   按 priority 排序、token 预算、插入位置(主提示词前/后/对话历史深度)、
-  粘性/冷却/概率触发等。提供独立 Dashboard 页面管理条目,支持导入导出。
+  当前轮触发、余温保留、粘性/冷却/概率触发等；WebUI 折叠列表可显示归属人格与世界书名。
 author: Anrrow
-version: 0.1.0
-repo: https://github.com/Anrrow/astrbot_plugin_lorebook
+version: 0.2.0
+repo: https://github.com/anrrow/astrbot_plugin_lorebook

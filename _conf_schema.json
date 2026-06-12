@@ -5,6 +5,30 @@
     "type": "bool",
     "default": true
   },
+  "trigger_current_only": {
+    "description": "当前轮触发模式",
+    "hint": "开启后只用当前这一轮用户消息触发关键词/向量；历史上下文不再反复触发旧人名。建议 QQ 场景开启。",
+    "type": "bool",
+    "default": true
+  },
+  "activation_keep_rounds": {
+    "description": "命中后额外保留轮数",
+    "hint": "0=下一轮没再提关键词就不注入；1=命中后下一轮仍保留一次；最多建议不超过5。",
+    "type": "int",
+    "default": 0
+  },
+  "activation_max_silent_rounds": {
+    "description": "最长未提及保护轮数",
+    "hint": "同一条目超过 N 轮没有被当前消息直接触发，就不再靠粘性/余温续命。0=不限制。",
+    "type": "int",
+    "default": 5
+  },
+  "auto_display_label": {
+    "description": "自动生成折叠显示名",
+    "hint": "开启后会按“归属人格｜世界书名｜条目标题｜触发模式”刷新列表显示名，方便折叠时区分。",
+    "type": "bool",
+    "default": true
+  },
   "scan_depth": {
     "description": "扫描历史深度",
     "hint": "扫描最近 N 条 user/assistant 消息(0=只扫当前消息)。酒馆默认 4",
@@ -45,7 +69,11 @@
     "description": "默认插入位置",
     "type": "string",
     "default": "after_main",
-    "options": ["before_main", "after_main", "at_depth"]
+    "options": [
+      "before_main",
+      "after_main",
+      "at_depth"
+    ]
   },
   "default_depth": {
     "description": "默认深度",
@@ -117,23 +145,40 @@
     "type": "bool",
     "default": false
   },
-
   "persona_route": {
     "description": "会话兜底人格映射",
     "hint": "取不到 persona_id 时按机器人标识兜底。每行一条: 标识=人格名。标识取 unified_msg_origin 冒号前第一段",
     "type": "text",
     "default": ""
   },
-
   "entries": {
     "type": "template_list",
     "description": "世界书条目",
-    "hint": "添加要注入的条目。也可以用 /lore_import 命令导入酒馆 JSON",
+    "hint": "添加要注入的条目。折叠列表会显示“归属人格｜世界书名｜条目标题｜触发模式”；也可以用 /lore_import 导入酒馆 JSON。",
     "templates": {
-      "entry": {
-        "name": "世界书条目",
-        "hint": "一条世界书条目",
+      "role_entry": {
+        "name": "角色/机器人条目",
+        "hint": "绑定某个机器人/人格的人物设定；建议填写归属人格、世界书名、关键词。",
         "items": {
+          "display_label": {
+            "description": "列表显示名",
+            "hint": "折叠时显示这一项。默认自动生成；如关闭“自动生成折叠显示名”，可在这里手填。",
+            "type": "string",
+            "default": ""
+          },
+          "world_name": {
+            "description": "世界书名 / 角色名",
+            "hint": "例如：季野、谢莹、灵剑宗。用于自动生成折叠标题。",
+            "type": "string",
+            "default": ""
+          },
+          "owner_persona": {
+            "description": "归属机器人 / 人格",
+            "hint": "选择这个条目属于哪个机器人/人格；留空=全局。这里也参与人格过滤。",
+            "type": "string",
+            "default": "",
+            "_special": "select_persona"
+          },
           "title": {
             "description": "标题",
             "hint": "给自己看的名字,如「白璃」「灵剑宗设定」",
@@ -156,7 +201,11 @@
             "hint": "constant=常驻 / keyword=关键词 / vector=向量语义",
             "type": "string",
             "default": "keyword",
-            "options": ["constant", "keyword", "vector"]
+            "options": [
+              "constant",
+              "keyword",
+              "vector"
+            ]
           },
           "keywords": {
             "description": "关键词",
@@ -175,7 +224,12 @@
             "hint": "or=主关键词任一命中 / and=主任一+次全部 / not_all=次不能全部出现 / not_any=次任一都不能出现",
             "type": "string",
             "default": "or",
-            "options": ["or", "and", "not_all", "not_any"]
+            "options": [
+              "or",
+              "and",
+              "not_all",
+              "not_any"
+            ]
           },
           "use_regex": {
             "description": "全部按正则",
@@ -199,7 +253,11 @@
             "description": "插入位置",
             "type": "string",
             "default": "after_main",
-            "options": ["before_main", "after_main", "at_depth"]
+            "options": [
+              "before_main",
+              "after_main",
+              "at_depth"
+            ]
           },
           "depth": {
             "description": "深度(at_depth 时)",
@@ -261,12 +319,530 @@
             "default": ""
           },
           "personas": {
-            "description": "绑定人格(留空=全局)",
-            "hint": "只在当前对话的人格 ID 出现在此列表时才触发。多个用逗号分隔。用 /lore_status 命令可查看当前对话的 persona_id",
+            "description": "额外绑定人格(可选)",
+            "hint": "多人格时补充填写，逗号/换行分隔。owner_persona 和这里任一命中当前 persona_id 即触发；都留空=全局。",
             "type": "text",
             "default": ""
           }
-        }
+        },
+        "display_item": "display_label",
+        "hide_hint_in_list": true
+      },
+      "global_entry": {
+        "name": "全局世界观条目",
+        "hint": "所有机器人通用的世界观/组织/地点设定；归属人格留空。",
+        "items": {
+          "display_label": {
+            "description": "列表显示名",
+            "hint": "折叠时显示这一项。默认自动生成；如关闭“自动生成折叠显示名”，可在这里手填。",
+            "type": "string",
+            "default": ""
+          },
+          "world_name": {
+            "description": "世界书名 / 角色名",
+            "hint": "例如：季野、谢莹、灵剑宗。用于自动生成折叠标题。",
+            "type": "string",
+            "default": ""
+          },
+          "owner_persona": {
+            "description": "归属机器人 / 人格",
+            "hint": "选择这个条目属于哪个机器人/人格；留空=全局。这里也参与人格过滤。",
+            "type": "string",
+            "default": "",
+            "_special": "select_persona"
+          },
+          "title": {
+            "description": "标题",
+            "hint": "给自己看的名字,如「白璃」「灵剑宗设定」",
+            "type": "string",
+            "default": ""
+          },
+          "content": {
+            "description": "内容",
+            "hint": "将注入到 LLM 提示词的实际文本",
+            "type": "text",
+            "default": ""
+          },
+          "enabled": {
+            "description": "启用",
+            "type": "bool",
+            "default": true
+          },
+          "trigger_mode": {
+            "description": "触发模式",
+            "hint": "constant=常驻 / keyword=关键词 / vector=向量语义",
+            "type": "string",
+            "default": "keyword",
+            "options": [
+              "constant",
+              "keyword",
+              "vector"
+            ]
+          },
+          "keywords": {
+            "description": "关键词",
+            "hint": "逗号或换行分隔。/.../ 视为正则,如 /灵剑.{0,3}宗/",
+            "type": "text",
+            "default": ""
+          },
+          "secondary_keywords": {
+            "description": "次关键词(可选)",
+            "hint": "配合下方逻辑做 AND/NOT 过滤",
+            "type": "text",
+            "default": ""
+          },
+          "keyword_logic": {
+            "description": "关键词逻辑",
+            "hint": "or=主关键词任一命中 / and=主任一+次全部 / not_all=次不能全部出现 / not_any=次任一都不能出现",
+            "type": "string",
+            "default": "or",
+            "options": [
+              "or",
+              "and",
+              "not_all",
+              "not_any"
+            ]
+          },
+          "use_regex": {
+            "description": "全部按正则",
+            "hint": "默认是普通子串,开启后所有关键词按正则解析",
+            "type": "bool",
+            "default": false
+          },
+          "priority": {
+            "description": "优先级",
+            "hint": "越大越优先,token 不够时低优先丢弃",
+            "type": "int",
+            "default": 100
+          },
+          "probability": {
+            "description": "触发概率 %",
+            "hint": "0-100,常驻条目无视此项",
+            "type": "int",
+            "default": 100
+          },
+          "position": {
+            "description": "插入位置",
+            "type": "string",
+            "default": "after_main",
+            "options": [
+              "before_main",
+              "after_main",
+              "at_depth"
+            ]
+          },
+          "depth": {
+            "description": "深度(at_depth 时)",
+            "hint": "从最后一条消息向前数第几条插入(0=末尾)",
+            "type": "int",
+            "default": 0
+          },
+          "recursion_enabled": {
+            "description": "启用递归扫描",
+            "hint": "命中后,本条 content 是否参与下一轮扫描以触发其它条目",
+            "type": "bool",
+            "default": true
+          },
+          "prevent_recursion": {
+            "description": "防被递归触发",
+            "hint": "开启后,本条不会被其它条目的内容递归触发(只能被用户消息直接触发)",
+            "type": "bool",
+            "default": false
+          },
+          "group": {
+            "description": "分组",
+            "hint": "同组条目互斥,只触发权重最高的一条",
+            "type": "string",
+            "default": ""
+          },
+          "group_weight": {
+            "description": "组内权重",
+            "type": "int",
+            "default": 100
+          },
+          "sticky": {
+            "description": "粘性轮次",
+            "hint": "触发后强制保留 N 轮(0=不粘)",
+            "type": "int",
+            "default": 0
+          },
+          "cooldown": {
+            "description": "冷却轮次",
+            "hint": "触发后 N 轮内不再被触发(0=无冷却)",
+            "type": "int",
+            "default": 0
+          },
+          "scan_depth": {
+            "description": "覆盖扫描深度",
+            "hint": "-1=用全局,否则单独覆盖",
+            "type": "int",
+            "default": -1
+          },
+          "vector_threshold": {
+            "description": "覆盖向量阈值",
+            "hint": "-1=用全局阈值。trigger_mode=vector 时生效",
+            "type": "float",
+            "default": -1
+          },
+          "comment": {
+            "description": "备注",
+            "hint": "只给自己看,不参与注入",
+            "type": "string",
+            "default": ""
+          },
+          "personas": {
+            "description": "额外绑定人格(可选)",
+            "hint": "多人格时补充填写，逗号/换行分隔。owner_persona 和这里任一命中当前 persona_id 即触发；都留空=全局。",
+            "type": "text",
+            "default": ""
+          }
+        },
+        "display_item": "display_label",
+        "hide_hint_in_list": true
+      },
+      "constant_entry": {
+        "name": "常驻规则条目",
+        "hint": "每轮都注入的硬规则或核心设定，慎用，建议内容短。",
+        "items": {
+          "display_label": {
+            "description": "列表显示名",
+            "hint": "折叠时显示这一项。默认自动生成；如关闭“自动生成折叠显示名”，可在这里手填。",
+            "type": "string",
+            "default": ""
+          },
+          "world_name": {
+            "description": "世界书名 / 角色名",
+            "hint": "例如：季野、谢莹、灵剑宗。用于自动生成折叠标题。",
+            "type": "string",
+            "default": ""
+          },
+          "owner_persona": {
+            "description": "归属机器人 / 人格",
+            "hint": "选择这个条目属于哪个机器人/人格；留空=全局。这里也参与人格过滤。",
+            "type": "string",
+            "default": "",
+            "_special": "select_persona"
+          },
+          "title": {
+            "description": "标题",
+            "hint": "给自己看的名字,如「白璃」「灵剑宗设定」",
+            "type": "string",
+            "default": ""
+          },
+          "content": {
+            "description": "内容",
+            "hint": "将注入到 LLM 提示词的实际文本",
+            "type": "text",
+            "default": ""
+          },
+          "enabled": {
+            "description": "启用",
+            "type": "bool",
+            "default": true
+          },
+          "trigger_mode": {
+            "description": "触发模式",
+            "hint": "constant=常驻 / keyword=关键词 / vector=向量语义",
+            "type": "string",
+            "default": "constant",
+            "options": [
+              "constant",
+              "keyword",
+              "vector"
+            ]
+          },
+          "keywords": {
+            "description": "关键词",
+            "hint": "逗号或换行分隔。/.../ 视为正则,如 /灵剑.{0,3}宗/",
+            "type": "text",
+            "default": ""
+          },
+          "secondary_keywords": {
+            "description": "次关键词(可选)",
+            "hint": "配合下方逻辑做 AND/NOT 过滤",
+            "type": "text",
+            "default": ""
+          },
+          "keyword_logic": {
+            "description": "关键词逻辑",
+            "hint": "or=主关键词任一命中 / and=主任一+次全部 / not_all=次不能全部出现 / not_any=次任一都不能出现",
+            "type": "string",
+            "default": "or",
+            "options": [
+              "or",
+              "and",
+              "not_all",
+              "not_any"
+            ]
+          },
+          "use_regex": {
+            "description": "全部按正则",
+            "hint": "默认是普通子串,开启后所有关键词按正则解析",
+            "type": "bool",
+            "default": false
+          },
+          "priority": {
+            "description": "优先级",
+            "hint": "越大越优先,token 不够时低优先丢弃",
+            "type": "int",
+            "default": 200
+          },
+          "probability": {
+            "description": "触发概率 %",
+            "hint": "0-100,常驻条目无视此项",
+            "type": "int",
+            "default": 100
+          },
+          "position": {
+            "description": "插入位置",
+            "type": "string",
+            "default": "after_main",
+            "options": [
+              "before_main",
+              "after_main",
+              "at_depth"
+            ]
+          },
+          "depth": {
+            "description": "深度(at_depth 时)",
+            "hint": "从最后一条消息向前数第几条插入(0=末尾)",
+            "type": "int",
+            "default": 0
+          },
+          "recursion_enabled": {
+            "description": "启用递归扫描",
+            "hint": "命中后,本条 content 是否参与下一轮扫描以触发其它条目",
+            "type": "bool",
+            "default": true
+          },
+          "prevent_recursion": {
+            "description": "防被递归触发",
+            "hint": "开启后,本条不会被其它条目的内容递归触发(只能被用户消息直接触发)",
+            "type": "bool",
+            "default": false
+          },
+          "group": {
+            "description": "分组",
+            "hint": "同组条目互斥,只触发权重最高的一条",
+            "type": "string",
+            "default": ""
+          },
+          "group_weight": {
+            "description": "组内权重",
+            "type": "int",
+            "default": 100
+          },
+          "sticky": {
+            "description": "粘性轮次",
+            "hint": "触发后强制保留 N 轮(0=不粘)",
+            "type": "int",
+            "default": 0
+          },
+          "cooldown": {
+            "description": "冷却轮次",
+            "hint": "触发后 N 轮内不再被触发(0=无冷却)",
+            "type": "int",
+            "default": 0
+          },
+          "scan_depth": {
+            "description": "覆盖扫描深度",
+            "hint": "-1=用全局,否则单独覆盖",
+            "type": "int",
+            "default": -1
+          },
+          "vector_threshold": {
+            "description": "覆盖向量阈值",
+            "hint": "-1=用全局阈值。trigger_mode=vector 时生效",
+            "type": "float",
+            "default": -1
+          },
+          "comment": {
+            "description": "备注",
+            "hint": "只给自己看,不参与注入",
+            "type": "string",
+            "default": ""
+          },
+          "personas": {
+            "description": "额外绑定人格(可选)",
+            "hint": "多人格时补充填写，逗号/换行分隔。owner_persona 和这里任一命中当前 persona_id 即触发；都留空=全局。",
+            "type": "text",
+            "default": ""
+          }
+        },
+        "display_item": "display_label",
+        "hide_hint_in_list": true
+      },
+      "entry": {
+        "name": "通用世界书条目",
+        "hint": "兼容旧版；可用于任意类型条目",
+        "items": {
+          "display_label": {
+            "description": "列表显示名",
+            "hint": "折叠时显示这一项。默认自动生成；如关闭“自动生成折叠显示名”，可在这里手填。",
+            "type": "string",
+            "default": ""
+          },
+          "world_name": {
+            "description": "世界书名 / 角色名",
+            "hint": "例如：季野、谢莹、灵剑宗。用于自动生成折叠标题。",
+            "type": "string",
+            "default": ""
+          },
+          "owner_persona": {
+            "description": "归属机器人 / 人格",
+            "hint": "选择这个条目属于哪个机器人/人格；留空=全局。这里也参与人格过滤。",
+            "type": "string",
+            "default": "",
+            "_special": "select_persona"
+          },
+          "title": {
+            "description": "标题",
+            "hint": "给自己看的名字,如「白璃」「灵剑宗设定」",
+            "type": "string",
+            "default": ""
+          },
+          "content": {
+            "description": "内容",
+            "hint": "将注入到 LLM 提示词的实际文本",
+            "type": "text",
+            "default": ""
+          },
+          "enabled": {
+            "description": "启用",
+            "type": "bool",
+            "default": true
+          },
+          "trigger_mode": {
+            "description": "触发模式",
+            "hint": "constant=常驻 / keyword=关键词 / vector=向量语义",
+            "type": "string",
+            "default": "keyword",
+            "options": [
+              "constant",
+              "keyword",
+              "vector"
+            ]
+          },
+          "keywords": {
+            "description": "关键词",
+            "hint": "逗号或换行分隔。/.../ 视为正则,如 /灵剑.{0,3}宗/",
+            "type": "text",
+            "default": ""
+          },
+          "secondary_keywords": {
+            "description": "次关键词(可选)",
+            "hint": "配合下方逻辑做 AND/NOT 过滤",
+            "type": "text",
+            "default": ""
+          },
+          "keyword_logic": {
+            "description": "关键词逻辑",
+            "hint": "or=主关键词任一命中 / and=主任一+次全部 / not_all=次不能全部出现 / not_any=次任一都不能出现",
+            "type": "string",
+            "default": "or",
+            "options": [
+              "or",
+              "and",
+              "not_all",
+              "not_any"
+            ]
+          },
+          "use_regex": {
+            "description": "全部按正则",
+            "hint": "默认是普通子串,开启后所有关键词按正则解析",
+            "type": "bool",
+            "default": false
+          },
+          "priority": {
+            "description": "优先级",
+            "hint": "越大越优先,token 不够时低优先丢弃",
+            "type": "int",
+            "default": 100
+          },
+          "probability": {
+            "description": "触发概率 %",
+            "hint": "0-100,常驻条目无视此项",
+            "type": "int",
+            "default": 100
+          },
+          "position": {
+            "description": "插入位置",
+            "type": "string",
+            "default": "after_main",
+            "options": [
+              "before_main",
+              "after_main",
+              "at_depth"
+            ]
+          },
+          "depth": {
+            "description": "深度(at_depth 时)",
+            "hint": "从最后一条消息向前数第几条插入(0=末尾)",
+            "type": "int",
+            "default": 0
+          },
+          "recursion_enabled": {
+            "description": "启用递归扫描",
+            "hint": "命中后,本条 content 是否参与下一轮扫描以触发其它条目",
+            "type": "bool",
+            "default": true
+          },
+          "prevent_recursion": {
+            "description": "防被递归触发",
+            "hint": "开启后,本条不会被其它条目的内容递归触发(只能被用户消息直接触发)",
+            "type": "bool",
+            "default": false
+          },
+          "group": {
+            "description": "分组",
+            "hint": "同组条目互斥,只触发权重最高的一条",
+            "type": "string",
+            "default": ""
+          },
+          "group_weight": {
+            "description": "组内权重",
+            "type": "int",
+            "default": 100
+          },
+          "sticky": {
+            "description": "粘性轮次",
+            "hint": "触发后强制保留 N 轮(0=不粘)",
+            "type": "int",
+            "default": 0
+          },
+          "cooldown": {
+            "description": "冷却轮次",
+            "hint": "触发后 N 轮内不再被触发(0=无冷却)",
+            "type": "int",
+            "default": 0
+          },
+          "scan_depth": {
+            "description": "覆盖扫描深度",
+            "hint": "-1=用全局,否则单独覆盖",
+            "type": "int",
+            "default": -1
+          },
+          "vector_threshold": {
+            "description": "覆盖向量阈值",
+            "hint": "-1=用全局阈值。trigger_mode=vector 时生效",
+            "type": "float",
+            "default": -1
+          },
+          "comment": {
+            "description": "备注",
+            "hint": "只给自己看,不参与注入",
+            "type": "string",
+            "default": ""
+          },
+          "personas": {
+            "description": "额外绑定人格(可选)",
+            "hint": "多人格时补充填写，逗号/换行分隔。owner_persona 和这里任一命中当前 persona_id 即触发；都留空=全局。",
+            "type": "text",
+            "default": ""
+          }
+        },
+        "display_item": "display_label",
+        "hide_hint_in_list": true
       }
     }
   }

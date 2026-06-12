@@ -86,6 +86,83 @@ class LorebookManager:
             # 读盘失败不影响,沿用内存 config
             pass
 
+
+    @staticmethod
+    def _entry_bindings(entry: Entry) -> set[str]:
+        """返回条目绑定的人格集合。空集合代表全局条目。"""
+        bindings: set[str] = set()
+        if entry.owner_persona:
+            bindings.add(str(entry.owner_persona).strip())
+        for p in entry.personas or []:
+            if p:
+                bindings.add(str(p).strip())
+        return {p for p in bindings if p}
+
+    @classmethod
+    def _entry_visible_for_persona(cls, entry: Entry, persona_id: str) -> bool:
+        bindings = cls._entry_bindings(entry)
+        return not bindings or persona_id in bindings
+
+    @staticmethod
+    def _stringify_list_value(value: Any) -> str:
+        if isinstance(value, list):
+            return "、".join(str(x).strip() for x in value if str(x).strip())
+        if isinstance(value, str):
+            return "、".join(x.strip() for x in value.replace("，", ",").replace("、", ",").split(",") if x.strip())
+        return ""
+
+    def _build_display_label(self, raw: dict[str, Any]) -> str:
+        """生成 WebUI 折叠列表显示名。"""
+        enabled = bool(raw.get("enabled", True))
+        owner = str(raw.get("owner_persona", "") or "").strip()
+        if not owner:
+            owner = self._stringify_list_value(raw.get("personas", ""))
+        owner = owner or "全局"
+
+        world = str(raw.get("world_name", "") or "").strip()
+        title = str(raw.get("title", "") or "").strip()
+        name = world or title or "未命名条目"
+
+        trigger = str(raw.get("trigger_mode", "keyword") or "keyword").strip()
+        trigger_label = {
+            "constant": "常驻",
+            "keyword": "关键词",
+            "vector": "向量",
+        }.get(trigger, trigger)
+
+        prefix = "停用｜" if not enabled else ""
+        if title and world and title != world:
+            return f"{prefix}{owner}｜{world}｜{title}｜{trigger_label}"
+        return f"{prefix}{owner}｜{name}｜{trigger_label}"
+
+    def _normalize_raw_entry(self, raw: dict[str, Any]) -> bool:
+        """补齐/刷新 UI 展示字段。返回是否修改了 raw。"""
+        changed = False
+
+        # 新 schema 字段兼容老配置
+        for key, default in (
+            ("display_label", ""),
+            ("world_name", ""),
+            ("owner_persona", ""),
+        ):
+            if key not in raw:
+                raw[key] = default
+                changed = True
+
+        auto_display = True
+        if self.config is not None:
+            auto_display = bool(self.config.get("auto_display_label", True))
+        if auto_display:
+            label = self._build_display_label(raw)
+            if raw.get("display_label") != label:
+                raw["display_label"] = label
+                changed = True
+        elif not raw.get("display_label"):
+            raw["display_label"] = self._build_display_label(raw)
+            changed = True
+
+        return changed
+
     def _reload_entries_from_config(self) -> None:
         """从 config 加载 entries。template_list 不会自动生成 id,
         这里给没 id 的补一个并写回 config,保证 sticky/cooldown 状态稳定。"""
@@ -102,6 +179,8 @@ class LorebookManager:
                 continue
             if not raw.get("id"):
                 raw["id"] = _new_id()
+                needs_persist = True
+            if self._normalize_raw_entry(raw):
                 needs_persist = True
             # template_list 自带 __template_key 字段,from_dict 会自动过滤
             self.entries.append(Entry.from_dict(raw))
@@ -178,6 +257,10 @@ class LorebookManager:
             state.cooldown_remaining[k] -= 1
             if state.cooldown_remaining[k] <= 0:
                 state.cooldown_remaining.pop(k, None)
+        for k in list(state.activation_remaining.keys()):
+            state.activation_remaining[k] -= 1
+            if state.activation_remaining[k] <= 0:
+                state.activation_remaining.pop(k, None)
 
     # ---------- 扫描文本构造 ----------
 
@@ -222,14 +305,14 @@ class LorebookManager:
         if not self.entries:
             return InjectionResult()
 
-        # 人格过滤: 空 personas 列表 = 全局生效; 否则要求 persona_id 在列表中
+        # 人格过滤: owner_persona/personas 都为空 = 全局生效; 否则要求当前 persona_id 命中绑定
         # ignore_persona=True 时跳过过滤(供 /lore_test all 调试用)
         if ignore_persona:
             effective_entries = list(self.entries)
         else:
             effective_entries = [
                 e for e in self.entries
-                if not e.personas or persona_id in e.personas
+                if self._entry_visible_for_persona(e, persona_id)
             ]
         if not effective_entries:
             return InjectionResult()
@@ -237,8 +320,14 @@ class LorebookManager:
         scan_depth_global = int(self.config.get("scan_depth", 4))
         case_sensitive = bool(self.config.get("case_sensitive", False))
         whole_word = bool(self.config.get("match_whole_words", False))
+        trigger_current_only = bool(self.config.get("trigger_current_only", True))
+        activation_keep_rounds = max(0, int(self.config.get("activation_keep_rounds", 0)))
+        activation_max_silent_rounds = max(0, int(self.config.get("activation_max_silent_rounds", 5)))
 
-        scan_text = self.build_scan_text(prompt, contexts, scan_depth_global)
+        full_scan_text = self.build_scan_text(prompt, contexts, scan_depth_global)
+        # 关键改动: 默认只用当前这一轮用户消息作为触发源。
+        # 这样旧 QQ 上下文里曾经出现过的人名,不会在后续每一轮反复命中。
+        scan_text = prompt if trigger_current_only else full_scan_text
 
         state = self._state_for(session_id)
 
@@ -259,7 +348,7 @@ class LorebookManager:
             except Exception:
                 vec_hits = []
 
-        # 3. 合并去重
+        # 3. 合并去重: primary_hits 代表“本轮新触发”,后续 residual 不会刷新 sticky/cooldown
         seen_ids: set[str] = set()
         primary_hits: list[Entry] = []
         for e in kw_hits + vec_hits:
@@ -270,6 +359,7 @@ class LorebookManager:
 
         # 4. 概率 + 冷却
         filtered: list[Entry] = []
+        fresh_trigger_ids: set[str] = set()
         for e in primary_hits:
             if state.cooldown_remaining.get(e.id):
                 continue
@@ -277,9 +367,22 @@ class LorebookManager:
                 if random.randint(1, 100) > e.probability:
                     continue
             filtered.append(e)
+            fresh_trigger_ids.add(e.id)
 
-        # 5. sticky 残留(同时校验人格,避免切换人格后带入上一个人格的粘性条目)
+        # 5. activation/sticky 残留。只作为“余温”注入,不会在第 8 步刷新自身轮次。
         effective_ids = {e.id for e in effective_entries}
+
+        for sid in list(state.activation_remaining.keys()):
+            if sid in self._entry_map and sid not in seen_ids and sid in effective_ids:
+                e = self._entry_map[sid]
+                if e.enabled:
+                    filtered.append(e)
+                    seen_ids.add(sid)
+                else:
+                    state.activation_remaining.pop(sid, None)
+            elif sid not in effective_ids:
+                state.activation_remaining.pop(sid, None)
+
         for sid in list(state.sticky_remaining.keys()):
             if sid in self._entry_map and sid not in seen_ids and sid in effective_ids:
                 e = self._entry_map[sid]
@@ -288,6 +391,8 @@ class LorebookManager:
                     seen_ids.add(sid)
                 else:
                     state.sticky_remaining.pop(sid, None)
+            elif sid not in effective_ids:
+                state.sticky_remaining.pop(sid, None)
 
         # 6. 递归(同样限定在当前人格可见的条目内,防止跨人格泄漏)
         max_recursion = int(self.config.get("max_recursion_depth", 3))
@@ -317,11 +422,25 @@ class LorebookManager:
             default_depth=int(self.config.get("default_depth", 0)),
         )
 
-        # 8. 更新 sticky / cooldown
+        # 8. 更新 activation / sticky / cooldown
+        # 只允许“本轮新触发”的条目刷新状态；残留条目不再给自己续命。
         self._tick_state(state)
+        cap = activation_max_silent_rounds
         for e in result.matched_entries:
+            if e.id not in fresh_trigger_ids:
+                continue
+
+            if e.trigger_mode != TRIGGER_CONSTANT and activation_keep_rounds > 0:
+                state.activation_remaining[e.id] = (
+                    min(activation_keep_rounds, cap) if cap > 0 else activation_keep_rounds
+                )
+
             if e.sticky > 0:
-                state.sticky_remaining[e.id] = e.sticky
+                if e.trigger_mode == TRIGGER_CONSTANT or cap <= 0:
+                    state.sticky_remaining[e.id] = e.sticky
+                else:
+                    state.sticky_remaining[e.id] = min(e.sticky, cap)
+
             if e.cooldown > 0:
                 state.cooldown_remaining[e.id] = e.cooldown
 
